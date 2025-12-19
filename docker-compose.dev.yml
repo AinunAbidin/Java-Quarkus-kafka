@@ -1,0 +1,79 @@
+version: "3.9"
+
+services:
+  redpanda:
+    image: redpandadata/redpanda:v24.2.1
+    command:
+      - redpanda
+      - start
+      - --overprovisioned
+      - --smp
+      - "1"
+      - --memory
+      - 1G
+      - --reserve-memory
+      - 0M
+      - --node-id
+      - "0"
+      - --check=false
+      - --kafka-addr
+      - PLAINTEXT://0.0.0.0:9092
+      - --advertise-kafka-addr
+      - PLAINTEXT://redpanda:9092
+      - --pandaproxy-addr
+      - 0.0.0.0:8082
+      - --advertise-pandaproxy-addr
+      - redpanda:8082
+      - --schema-registry-addr
+      - 0.0.0.0:8081
+      - --advertise-rpc-addr
+      - redpanda:33145
+    ports:
+      - "9092:9092"
+      - "9644:9644"
+      - "8081:8081"
+      - "8082:8082"
+    volumes:
+      - redpanda-data:/var/lib/redpanda/data
+
+  postgres:
+    image: postgres:15
+    environment:
+      POSTGRES_DB: payments
+      POSTGRES_USER: payment_app
+      POSTGRES_PASSWORD: payment_app
+    ports:
+      - "5432:5432"
+    volumes:
+      - postgres-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U payment_app -d payments"]
+      interval: 5s
+      timeout: 5s
+      retries: 5
+
+  app-dev:
+    image: maven:3.9-eclipse-temurin-17
+    working_dir: /workspace
+    command: ["./mvnw", "quarkus:dev", "-Dquarkus.http.host=0.0.0.0"]
+    depends_on:
+      redpanda:
+        condition: service_started
+      postgres:
+        condition: service_healthy
+    environment:
+      KAFKA_BOOTSTRAP_SERVERS: redpanda:9092
+      JDBC_URL: jdbc:postgresql://postgres:5432/payments
+      DB_USERNAME: payment_app
+      DB_PASSWORD: payment_app
+    volumes:
+      - ./:/workspace
+      - maven-repo:/root/.m2
+    ports:
+      - "8080:8080"
+      - "5005:5005"
+
+volumes:
+  redpanda-data:
+  postgres-data:
+  maven-repo:
